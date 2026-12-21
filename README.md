@@ -10,33 +10,25 @@
 
 ## المفاتيح والباك-إند
 
-الصفحة مبتكلمش أي مزوّد على طول. بتكلم Worker واحد:
+الصفحة مبتكلمش أي مزوّد على طول ومفيش أي مفتاح جواها. بتكلم بروكسي واحد بس:
 
 ```
-POST https://lost-expenses-chat.tom-salawat.workers.dev
-{ "messages": [ {"role":"user","content":"..."} ] }
--> { "reply": "...", "mood": "happy", "provider": "gemini" }
+POST https://ghost-chat-proxy.tom-salawat.workers.dev
+{ "messages": [ {"role":"system","content":"..."}, {"role":"user","content":"..."} ] }
+-> { "reply": "...", "provider": "gemini" }
 ```
 
-الـ Worker (`worker/worker.mjs`) شايل المفاتيح كـ secrets، وبيجرّب المزوّدين بالترتيب ده ولو واحد وقع أو خلصت حصته يروح للتاني لوحده:
+البروكسي (`ghost-chat-proxy`) هو اللي شايل المفاتيح كـ secrets، وبيجرّب المزوّدين بالترتيب ده ولو واحد وقع أو خلصت حصته يروح للتاني لوحده:
 
-1. Gemini (Google AI Studio) — `GEMINI_API_KEY`
-2. Groq — `GROQ_API_KEY`
-3. OpenRouter — `OPENROUTER_API_KEY`
-4. Cloudflare Workers AI — binding `AI` (من غير مفتاح)
+1. Gemini (Google AI Studio)
+2. Groq
+3. OpenRouter
+4. Cloudflare Workers AI
 
-`GET /` بيرجّع أي مزوّد متظبط وأي لأ (من غير ما يبان أي مفتاح).
+الصفحة مبتبعتش اسم مزوّد، بتسيبه هو يختار، وبتقرا `provider` من الرد وبتطبعها في الكونسول.
 
-### النشر
-
-```bash
-cd worker
-npx wrangler deploy
-npx wrangler secret put GEMINI_API_KEY
-npx wrangler secret put GROQ_API_KEY
-npx wrangler secret put OPENROUTER_API_KEY
-```
+`GET` على نفس اللينك بيرجّع أي مزوّد متظبط وأي لأ (من غير أي مفتاح).
 
 ### إعدادات التجربة على الجهاز
 
-اضغط مطول على الشبح جوه الصفحة، هتلاقي شاشة فيها رابط الباك-إند ومفتاح API للتجربة من غير سيرفر. المفتاح بيتحفظ على المتصفح بس.
+اضغط مطول على الشبح جوه الصفحة، هتلاقي خانة رابط الباك-إند بس — لو حبيت تجرب بروكسي تاني.
