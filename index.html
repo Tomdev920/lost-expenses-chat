@@ -463,8 +463,24 @@
     setTimeout(function () { if (!settled && (b.readyState < 2 || b.currentTime === 0)) finish(false); }, 500);
   }
 
-  function handOver(nx, cur, startAt) {
-    try { nx.el.currentTime = startAt; } catch (e) {}
+  /* Park the incoming layer on its handover frame before the bridge ends, so
+     the seek has landed by the time the handover happens on any device. */
+  function preSeek(v, at, done) {
+    var settled = false;
+    function finish() {
+      if (settled) return;
+      settled = true;
+      v.removeEventListener('seeked', finish);
+      done();
+    }
+    v.addEventListener('seeked', finish);
+    try { v.pause(); } catch (e) {}
+    try { v.currentTime = at; } catch (e) { finish(); return; }
+    setTimeout(finish, 450);
+  }
+
+  function handOver(nx, cur, startAt, parked) {
+    if (!parked) { try { nx.el.currentTime = startAt; } catch (e) {} }
     nx.el.style.display = 'block';
     /* the bridge already ended on this frame: show it at once, no second fade */
     nx.el.style.transition = 'none';
@@ -510,9 +526,13 @@
     var dir = (cur.mood === MOOD_CLIP.happy && p.base === MOOD_CLIP.neutral) ? 'back' : 'fwd';
     fading = true;
     el.slot.dataset.state = p.mood;
+    var startAt = dir === 'fwd' ? HAPPY_START : NEUTRAL_START;
+    var parked = false;
+    preSeek(nx.el, startAt, function () { parked = true; });
     playBridge(dir, function (ok) {
       if (!ok) { crossFade(nx, cur); return; }
-      handOver(nx, cur, dir === 'fwd' ? HAPPY_START : NEUTRAL_START);
+      if (parked) { handOver(nx, cur, startAt, true); return; }
+      preSeek(nx.el, startAt, function () { handOver(nx, cur, startAt, true); });
     });
   }
 
