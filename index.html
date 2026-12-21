@@ -735,7 +735,7 @@
   }
 
   function askBackend(url, payload) {
-    return withTimeout(postJson(url, { messages: payload }), 45000).then(function (data) {
+    return withTimeout(postJson(url, { messages: payload }), 90000).then(function (data) {
       if (!data || !data.reply) throw new Error('bad_backend');
       /* the proxy forwards the model's own text, so a MOOD line may still be in it */
       var parsed = parseReply(data.reply) || { reply: String(data.reply).trim(), mood: 'neutral' };
