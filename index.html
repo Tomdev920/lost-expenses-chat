@@ -354,6 +354,7 @@
   var swapPending = null;
   var swapToken = 0;
   var fading = false;
+  var urgentSwap = false;   /* first token: do not wait for the clip boundary */
 
   function moodBase(name) {
     var base = MOOD_CLIP[name] || MOOD_CLIP.neutral;
@@ -366,8 +367,17 @@
     pump();
   }
 
+  /* Same swap, same bridge: only the trigger moves earlier. Used the moment
+     the answer starts arriving, so the ghost is never neutral over live text. */
+  function setGhostNow(mood) {
+    urgentSwap = true;
+    setGhost(mood);
+  }
+
   function pump() {
     if (fading) return;
+    var urgent = urgentSwap;
+    urgentSwap = false;
     var base = moodBase(wantMood);
     var cur = layers[front];
     if (cur.mood === base && !cur.el.classList.contains('is-off')) { swapPending = null; return; }
@@ -385,7 +395,7 @@
 
     var next = 1 - front, nx = layers[next];
     var tok = ++swapToken;
-    swapPending = { base: base, mood: wantMood, layer: nx, ready: false, token: tok };
+    swapPending = { base: base, mood: wantMood, layer: nx, ready: false, token: tok, urgent: urgent };
     /* the hidden layer may already be parked on this clip: do not reload it */
     if (nx.mood === base && nx.el.readyState >= 2) {
       try { nx.el.pause(); nx.el.currentTime = 0; } catch (e) {}
@@ -544,6 +554,7 @@
   function tick() {
     requestAnimationFrame(tick);
     if (!swapPending || !swapPending.ready || fading) return;
+    if (swapPending.urgent) { startFade(); return; }
     var cur = layers[front].el;
     if (cur.paused || !cur.duration) { startFade(); return; }
     if (cur.duration - cur.currentTime <= CLIP_FADE_MS / 1000) startFade();
@@ -851,7 +862,7 @@
     Promise.resolve().then(function () {
       return ask(function (provider) {
         begin();
-        setGhost('happy');      /* it started answering */
+        setGhostNow('happy');   /* it started answering: swap now, not at the boundary */
         if (window.console) console.info('reply from ' + provider);
       }, function (delta) {
         begin();
@@ -868,7 +879,7 @@
       live.text = finalText;
       persistMsgs();
       render();
-      setGhost('happy');
+      setGhostNow('happy');
       idle();
     }).catch(function (err) {
       busy = false;
