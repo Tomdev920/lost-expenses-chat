@@ -250,8 +250,8 @@
     'بتتكلم مصري عامي، ودود وخفيف الدم، ومختصر: جملة أو جملتين بالكتير، من غير ماركداون ولا قوايم. ' +
     'بتسمعه من غير حكم وبتساعده يفكر في مصروفه ويومه وحالته. ' +
     'لازم ترجّع JSON بس، بالشكل ده بالظبط: {"reply":"...","mood":"neutral"} ' +
-    'والمزاج واحد من: neutral أو happy أو surprised أو sad. ' +
-    'happy لو الكلام حلو أو مضحك، sad لو الكلام عن ضيق أو مبلغ ضاع، surprised لو حاجة غريبة، وغير كده neutral.';
+    'والمزاج واحد من اتنين بس: neutral أو happy. ' +
+    'happy لو الرد إيجابي أو مضحك أو فيه تشجيع، وأي حاجة تانية — زعل أو قلق أو مفاجأة — تبقى neutral.';
 
   var el = {
     app: $('app'), slot: $('slot'), bubble: $('bubble'), bubbleLabel: $('bubbleLabel'),
@@ -500,9 +500,7 @@
   /* ---------------- mood ---------------- */
   function moodOf(text) {
     var t = String(text || '');
-    if (/(ههه|هههه|ضحك|جامد|تحفة|مبروك|حلو|عاش|جميل)/.test(t)) return 'happy';
-    if (/(بجد|غريبة|مش معقول|إزاي|ازاي|؟!)/.test(t)) return 'surprised';
-    if (/(زعلان|تعبان|مضايق|للأسف|للاسف|خسارة|ضاع|ضايع|مشكلة|مشكله)/.test(t)) return 'sad';
+    if (/(ههه|ضحك|جامد|تحفة|مبروك|حلو|عاش|جميل|بركة|شاطر|وحش الشغل|تستاهل)/.test(t)) return 'happy';
     return 'neutral';
   }
   function parseReply(raw) {
@@ -515,7 +513,8 @@
         var o = JSON.parse(clean.slice(first, last + 1));
         if (o && typeof o.reply === 'string' && o.reply.trim()) {
           var mood = String(o.mood || '').toLowerCase();
-          if (['neutral', 'happy', 'surprised', 'sad'].indexOf(mood) < 0) mood = moodOf(o.reply);
+          if (mood !== 'happy' && mood !== 'neutral') mood = moodOf(o.reply);
+          if (mood !== 'happy') mood = 'neutral';
           return { reply: o.reply.trim(), mood: mood };
         }
       } catch (e) {}
@@ -547,7 +546,8 @@
     return withTimeout(postJson(url, { messages: payload }), 40000).then(function (data) {
       if (!data || !data.reply) throw new Error('bad_backend');
       var mood = String(data.mood || '').toLowerCase();
-      if (['neutral', 'happy', 'surprised', 'sad'].indexOf(mood) < 0) mood = moodOf(data.reply);
+      if (mood !== 'happy' && mood !== 'neutral') mood = moodOf(data.reply);
+      if (mood !== 'happy') mood = 'neutral';
       return { reply: String(data.reply).trim(), mood: mood, provider: data.provider || 'backend' };
     });
   }
@@ -626,7 +626,7 @@
       messages.push({ role: 'assistant', text: msg, soft: true, ts: Date.now() });
       persistMsgs();
       render();
-      setGhost('sad');
+      setGhost('neutral');
       idle();
       if (window.console) console.warn('chat failed:', err && err.message);
     });

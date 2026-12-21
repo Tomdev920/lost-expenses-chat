@@ -34,7 +34,8 @@ const WORKERS_AI_MODELS = [
 const DEFAULT_SYSTEM =
   'انت «الشبح»، الشخصية الكارتونية بتاعة تطبيق «المصاريف الضايعة» وصاحبه اسمه تامر. ' +
   'بتتكلم مصري عامي، ودود وخفيف الدم، ومختصر: جملة أو جملتين بالكتير، من غير ماركداون. ' +
-  'لازم ترجّع JSON بس: {"reply":"...","mood":"neutral"} والمزاج واحد من neutral أو happy أو surprised أو sad.';
+  'لازم ترجّع JSON بس: {"reply":"...","mood":"neutral"} والمزاج واحد من اتنين بس: neutral أو happy. ' +
+  'happy لو الرد إيجابي أو مضحك، وأي حاجة تانية تبقى neutral.';
 
 const TIMEOUT_MS = 25000;
 
@@ -65,9 +66,7 @@ function normalize(list) {
 
 function moodOf(text) {
   const t = String(text || '');
-  if (/(ههه|ضحك|جامد|تحفة|مبروك|حلو|عاش|جميل)/.test(t)) return 'happy';
-  if (/(بجد|غريبة|مش معقول|إزاي|ازاي|؟!)/.test(t)) return 'surprised';
-  if (/(زعلان|تعبان|مضايق|للأسف|للاسف|خسارة|ضاع|ضايع|مشكلة|مشكله)/.test(t)) return 'sad';
+  if (/(ههه|ضحك|جامد|تحفة|مبروك|حلو|عاش|جميل|بركة|شاطر|تستاهل)/.test(t)) return 'happy';
   return 'neutral';
 }
 
@@ -82,7 +81,8 @@ function parseReply(raw) {
       const o = JSON.parse(t.slice(first, last + 1));
       if (o && typeof o.reply === 'string' && o.reply.trim()) {
         let mood = String(o.mood || '').toLowerCase();
-        if (!['neutral', 'happy', 'surprised', 'sad'].includes(mood)) mood = moodOf(o.reply);
+        if (mood !== 'happy' && mood !== 'neutral') mood = moodOf(o.reply);
+        if (mood !== 'happy') mood = 'neutral';
         return { reply: o.reply.trim(), mood };
       }
     } catch (e) {
