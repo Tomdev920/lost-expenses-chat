@@ -229,17 +229,9 @@
   <div class="modal" id="modal" hidden>
     <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
       <p class="modal-title" id="modalTitle">إعدادات التجربة</p>
-      <p class="modal-text">سيبها فاضية وهي كلّم السيرفر اللي شايل المفاتيح. لو حابب تجرب من غير سيرفر، حط مفتاح هنا — بيتحفظ على جهازك بس.</p>
+      <p class="modal-text">سيبها فاضية وهي كلّم السيرفر اللي شايل المفاتيح. المفاتيح عمرها ما بتتحط في الصفحة.</p>
       <label class="cfg-label" for="cfgBackend">رابط الباك-إند</label>
       <input class="cfg-input" id="cfgBackend" type="url" dir="ltr" autocomplete="off" spellcheck="false" placeholder="https://...">
-      <label class="cfg-label" for="cfgKey">مفتاح API (تجربة بس)</label>
-      <input class="cfg-input" id="cfgKey" type="password" dir="ltr" autocomplete="off" spellcheck="false" placeholder="...">
-      <label class="cfg-label" for="cfgProvider">المزوّد</label>
-      <select class="cfg-input" id="cfgProvider">
-        <option value="gemini">Gemini</option>
-        <option value="groq">Groq</option>
-        <option value="openrouter">OpenRouter</option>
-      </select>
       <div class="modal-actions">
         <button class="modal-cancel" id="cfgCancel" type="button">إلغاء</button>
         <button class="modal-ok is-navy" id="cfgSave" type="button">حفظ</button>
@@ -274,7 +266,7 @@
   var $ = function (id) { return document.getElementById(id); };
   var KEY = 'maseed.chat.v1';
   var CFG_KEY = 'maseed.chat.cfg.v1';
-  var BACKEND = 'https://lost-expenses-chat.tom-salawat.workers.dev';
+  var BACKEND = 'https://ghost-chat-proxy.tom-salawat.workers.dev';
   var KEEP = 40;
   var SYSTEM = 'انت «الشبح»، الشخصية الكارتونية بتاعة تطبيق «المصاريف الضايعة»، وصاحبه تامر مطوّر بيبني تطبيقات ومواقع. ' +
     'بتتكلم مصري عامي، ودود وخفيف الدم، ومختصر في الكلام العادي. ' +
@@ -290,8 +282,8 @@
     bubbleBody: $('bubbleBody'), chat: $('chat'),
     input: $('input'), mic: $('mic'), wave: $('wave'), ctext: $('ctext'),
     videoA: $('ghostA'), videoB: $('ghostB'),
-    modal: $('modal'), cfgBackend: $('cfgBackend'), cfgKey: $('cfgKey'),
-    cfgProvider: $('cfgProvider'), cfgSave: $('cfgSave'), cfgCancel: $('cfgCancel')
+    modal: $('modal'), cfgBackend: $('cfgBackend'),
+    cfgSave: $('cfgSave'), cfgCancel: $('cfgCancel')
   };
 
   /* ---------------- character clips ---------------- */
@@ -480,8 +472,8 @@
     try {
       var raw = localStorage.getItem(CFG_KEY);
       var o = raw ? JSON.parse(raw) : null;
-      return { backend: (o && o.backend) || '', key: (o && o.key) || '', provider: (o && o.provider) || 'gemini' };
-    } catch (e) { return { backend: '', key: '', provider: 'gemini' }; }
+      return { backend: (o && o.backend) || '' };
+    } catch (e) { return { backend: '' }; }
   }
   function persistCfg() {
     try { localStorage.setItem(CFG_KEY, JSON.stringify(cfg)); } catch (e) {}
@@ -641,49 +633,17 @@
   }
 
   function askBackend(url, payload) {
-    return withTimeout(postJson(url, { messages: payload }), 40000).then(function (data) {
+    return withTimeout(postJson(url, { messages: payload }), 45000).then(function (data) {
       if (!data || !data.reply) throw new Error('bad_backend');
+      /* the proxy forwards the model's own text, so a MOOD line may still be in it */
+      var parsed = parseReply(data.reply) || { reply: String(data.reply).trim(), mood: 'neutral' };
       var mood = String(data.mood || '').toLowerCase();
-      if (mood !== 'happy' && mood !== 'neutral') mood = moodOf(data.reply);
+      if (mood !== 'happy' && mood !== 'neutral') mood = parsed.mood;
       if (mood !== 'happy') mood = 'neutral';
-      return { reply: String(data.reply).trim(), mood: mood, provider: data.provider || 'backend' };
+      var provider = data.provider || 'backend';
+      if (window.console) console.info('reply from ' + provider);
+      return { reply: parsed.reply, mood: mood, provider: provider };
     });
-  }
-
-  function askGemini(key, payload) {
-    var sys = payload[0].content;
-    var contents = payload.slice(1).map(function (m) {
-      return { role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] };
-    });
-    var url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent?key=' + encodeURIComponent(key);
-    return withTimeout(postJson(url, {
-      systemInstruction: { parts: [{ text: sys }] },
-      contents: contents,
-      generationConfig: { temperature: 0.8, maxOutputTokens: 300 }
-    }), 40000).then(function (d) {
-      var t = d && d.candidates && d.candidates[0] && d.candidates[0].content &&
-        d.candidates[0].content.parts && d.candidates[0].content.parts[0] && d.candidates[0].content.parts[0].text;
-      if (!t) throw new Error('empty');
-      return t;
-    });
-  }
-  function askOpenAiLike(url, model, key, payload, extra) {
-    var headers = { Authorization: 'Bearer ' + key };
-    if (extra) Object.assign(headers, extra);
-    return withTimeout(postJson(url, { model: model, messages: payload, temperature: 0.8, max_tokens: 300 }, headers), 40000)
-      .then(function (d) {
-        var t = d && d.choices && d.choices[0] && d.choices[0].message && d.choices[0].message.content;
-        if (!t) throw new Error('empty');
-        return t;
-      });
-  }
-
-  function askDirect(payload) {
-    var key = cfg.key, p = cfg.provider || 'gemini';
-    if (p === 'groq') return askOpenAiLike('https://api.groq.com/openai/v1/chat/completions', 'llama-3.3-70b-versatile', key, payload);
-    if (p === 'openrouter') return askOpenAiLike('https://openrouter.ai/api/v1/chat/completions', 'meta-llama/llama-3.3-70b-instruct:free', key, payload,
-      { 'HTTP-Referer': location.origin, 'X-Title': 'lost-expenses-chat' });
-    return askGemini(key, payload);
   }
 
   function ask() {
@@ -691,22 +651,8 @@
       messages.slice(-12).map(function (m) { return { role: m.role === 'user' ? 'user' : 'assistant', content: m.text }; })
     );
     var backend = (cfg.backend || BACKEND || '').trim();
-    if (backend) {
-      return askBackend(backend, payload).catch(function (e) {
-        if (cfg.key) return askLocal(payload);
-        throw e;
-      });
-    }
-    if (cfg.key) return askLocal(payload);
-    return Promise.reject(new Error('nobackend'));
-  }
-
-  function askLocal(payload) {
-    return askDirect(payload).then(function (raw) {
-      var p = parseReply(raw);
-      if (!p) throw new Error('empty');
-      return { reply: p.reply, mood: p.mood, provider: cfg.provider || 'gemini' };
-    });
+    if (!backend) return Promise.reject(new Error('nobackend'));
+    return askBackend(backend, payload);
   }
 
   /* ---------------- conversation ---------------- */
@@ -844,8 +790,6 @@
   /* ---------------- settings ---------------- */
   function openCfg() {
     el.cfgBackend.value = cfg.backend || '';
-    el.cfgKey.value = cfg.key || '';
-    el.cfgProvider.value = cfg.provider || 'gemini';
     el.modal.hidden = false;
   }
   function closeCfg() { el.modal.hidden = true; }
@@ -878,8 +822,6 @@
   });
   el.cfgSave.addEventListener('click', function () {
     cfg.backend = el.cfgBackend.value.trim();
-    cfg.key = el.cfgKey.value.trim();
-    cfg.provider = el.cfgProvider.value;
     persistCfg();
     closeCfg();
     say('الشبح', 'تمام، حفظت الإعدادات.', true);
