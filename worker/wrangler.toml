@@ -1,0 +1,7 @@
+name = "lost-expenses-chat"
+main = "worker.mjs"
+compatibility_date = "2026-12-01"
+
+# Workers AI needs no API key: the binding uses the account's own Workers AI quota.
+[ai]
+binding = "AI"
