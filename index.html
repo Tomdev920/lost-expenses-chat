@@ -386,6 +386,12 @@
     var next = 1 - front, nx = layers[next];
     var tok = ++swapToken;
     swapPending = { base: base, mood: wantMood, layer: nx, ready: false, token: tok };
+    /* the hidden layer may already be parked on this clip: do not reload it */
+    if (nx.mood === base && nx.el.readyState >= 2) {
+      try { nx.el.pause(); nx.el.currentTime = 0; } catch (e) {}
+      swapPending.ready = true;
+      return;
+    }
     loadInto(nx, base, function (ok) {
       if (!swapPending || swapPending.token !== tok) return;
       if (!ok) {
@@ -1057,6 +1063,16 @@
     setGhost('neutral');   /* the page opens calm */
     render();
     requestAnimationFrame(tick);
+
+    setTimeout(function () {
+      var parked = layers[1 - front];
+      if (parked && parked.mood === null) {
+        loadInto(parked, MOOD_CLIP.happy, function () {
+          try { parked.el.pause(); parked.el.currentTime = 0; } catch (e) {}
+          parked.el.classList.add('is-off');
+        });
+      }
+    }, 700);
 
     setTimeout(function () {
       Object.keys(BRIDGE).forEach(function (d) {
