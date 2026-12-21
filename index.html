@@ -133,6 +133,7 @@
     white-space:pre; -webkit-user-select:text; user-select:text;
   }
   .msg-card .code code{ font:inherit; }
+  .ghost.is-bridge{ display:none; z-index:3; }
   .links-card{ display:flex; flex-direction:column; gap:.4rem; margin-top:.6rem; }
   .link-pill{
     display:flex; align-items:center; gap:.55rem; height:2.2rem; padding:0 .75rem;
@@ -213,6 +214,8 @@
                preload="auto" disablepictureinpicture></video>
         <video class="ghost is-off" id="ghostB" loop muted playsinline
                preload="none" disablepictureinpicture></video>
+        <video class="ghost is-bridge" id="ghostBridge" muted playsinline preload="auto"
+               disablepictureinpicture></video>
       </div>
     </div>
 
@@ -281,7 +284,7 @@
     app: $('app'), slot: $('slot'), bubble: $('bubble'), bubbleLabel: $('bubbleLabel'),
     bubbleBody: $('bubbleBody'), chat: $('chat'),
     input: $('input'), mic: $('mic'), wave: $('wave'), ctext: $('ctext'),
-    videoA: $('ghostA'), videoB: $('ghostB'),
+    videoA: $('ghostA'), videoB: $('ghostB'), bridge: $('ghostBridge'),
     modal: $('modal'), cfgBackend: $('cfgBackend'),
     cfgSave: $('cfgSave'), cfgCancel: $('cfgCancel')
   };
@@ -293,7 +296,7 @@
      the generated ones share filenames, so swapping a file is the only change
      needed. */
   var MOOD_CLIP = { happy: 'ghost-happy', neutral: 'ghost-neutral', surprised: 'ghost-surprised', sad: 'ghost-sad' };
-  var CLIP_VER = '4'; /* bump when a clip file is replaced, so phones do not reuse the cached one */
+  var CLIP_VER = '5'; /* bump when a clip file is replaced, so phones do not reuse the cached one */
   var safariOnly = /^((?!chrome|chromium|crios|android|edg|opr|firefox|fxios).)*safari/i.test(navigator.userAgent);
   var clipOk = {}, clipChecking = {};
   var layers = [{ el: el.videoA, mood: null }, { el: el.videoB, mood: null }];
@@ -414,13 +417,69 @@
     f.style.display = 'block';
   }
 
-  function startFade() {
-    var p = swapPending;
-    if (!p || !p.ready) return;
-    swapPending = null;
-    var nx = p.layer, cur = layers[front];
-    fading = true;
-    el.slot.dataset.state = p.mood;
+  /* The approved transition: the 9-frame flash-cross bridge plays once in
+     place of the avatar, then the incoming clip starts on its handover frame.
+     Both sides are stills inside the bridge, so two moving clips are never on
+     screen together. If the bridge cannot play at all (no codec), the old
+     crossfade still runs so a mood change is never dropped. */
+  var BRIDGE = { fwd: 'flash-cross-bridge', back: 'flash-cross-bridge-reverse' };
+  var BRIDGE_VER = '1';
+  var HAPPY_START = 2.4167;    /* happy frame 59 */
+  var NEUTRAL_START = 1.4167;  /* neutral frame 35 */
+
+  function addSource(v, file, type) {
+    var s = document.createElement('source');
+    s.src = file; s.type = type;
+    v.appendChild(s);
+  }
+
+  function bridgePlayable() {
+    var probe = document.createElement('video');
+    if (!probe.canPlayType) return false;
+    return !!(probe.canPlayType('video/webm; codecs="vp9"') || probe.canPlayType('video/mp4; codecs="avc1.42E01E"'));
+  }
+
+  function playBridge(dir, done) {
+    var b = el.bridge;
+    if (!b || !bridgePlayable()) { done(false); return; }
+    b.innerHTML = '';
+    if (!safariOnly) addSource(b, BRIDGE[dir] + '.webm?v=' + BRIDGE_VER, 'video/webm');
+    addSource(b, BRIDGE[dir] + '.mp4?v=' + BRIDGE_VER, 'video/mp4');
+    var settled = false;
+    function finish(ok) {
+      if (settled) return;
+      settled = true;
+      b.onended = null; b.onerror = null;
+      b.style.display = 'none';
+      try { b.pause(); } catch (e) {}
+      done(ok);
+    }
+    b.style.display = 'block';
+    b.onended = function () { finish(true); };
+    b.onerror = function () { finish(false); };
+    try { b.currentTime = 0; } catch (e) {}
+    var pr = b.play();
+    if (pr && pr.catch) pr.catch(function () { finish(false); });
+    setTimeout(function () { if (!settled && (b.readyState < 2 || b.currentTime === 0)) finish(false); }, 500);
+  }
+
+  function handOver(nx, cur, startAt) {
+    try { nx.el.currentTime = startAt; } catch (e) {}
+    nx.el.style.display = 'block';
+    nx.el.classList.remove('is-off');
+    var pr = nx.el.play();
+    if (pr && pr.catch) pr.catch(function () {});
+    front = layers.indexOf(nx);
+    try { cur.el.pause(); } catch (e) {}
+    cur.el.classList.add('is-off');
+    cur.el.style.display = 'none';
+    fading = false;
+    settle();
+    pump();
+  }
+
+  function crossFade(nx, cur) {
+    nx.el.style.display = 'block';
     nx.el.classList.remove('is-off');
     var pr = nx.el.play();
     if (pr && pr.catch) pr.catch(function () {});
@@ -432,6 +491,20 @@
       settle();
       pump();
     }, CLIP_FADE_MS + 40);
+  }
+
+  function startFade() {
+    var p = swapPending;
+    if (!p || !p.ready) return;
+    swapPending = null;
+    var nx = p.layer, cur = layers[front];
+    var dir = (cur.mood === MOOD_CLIP.happy && p.base === MOOD_CLIP.neutral) ? 'back' : 'fwd';
+    fading = true;
+    el.slot.dataset.state = p.mood;
+    playBridge(dir, function (ok) {
+      if (!ok) { crossFade(nx, cur); return; }
+      handOver(nx, cur, dir === 'fwd' ? HAPPY_START : NEUTRAL_START);
+    });
   }
 
   function tick() {
@@ -862,6 +935,15 @@
     requestAnimationFrame(tick);
 
     setTimeout(function () {
+      Object.keys(BRIDGE).forEach(function (d) {
+        var w = document.createElement('video');
+        w.preload = 'auto'; w.muted = true; w.playsInline = true;
+        w.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;pointer-events:none;z-index:-1';
+        if (!safariOnly) addSource(w, BRIDGE[d] + '.webm?v=' + BRIDGE_VER, 'video/webm');
+        addSource(w, BRIDGE[d] + '.mp4?v=' + BRIDGE_VER, 'video/mp4');
+        document.body.appendChild(w);
+        try { w.load(); } catch (e) {}
+      });
       Object.keys(MOOD_CLIP).forEach(function (m) {
         var base = MOOD_CLIP[m];
         if (base === MOOD_CLIP.neutral) return;
