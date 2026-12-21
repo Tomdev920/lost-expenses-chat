@@ -133,6 +133,20 @@
     white-space:pre; -webkit-user-select:text; user-select:text;
   }
   .msg-card .code code{ font:inherit; }
+  .links-card{ display:flex; flex-direction:column; gap:.4rem; margin-top:.6rem; }
+  .link-pill{
+    display:flex; align-items:center; gap:.55rem; height:2.2rem; padding:0 .75rem;
+    border-radius:1.1rem; color:#fff; text-decoration:none;
+    font-size:.74rem; font-weight:600;
+    box-shadow:0 .25rem .7rem rgba(31,41,51,.14);
+  }
+  .link-pill:active{ transform:translateY(1px); }
+  .link-pill svg{ width:1rem; height:1rem; flex:none; }
+  .link-pill .pill-label{ flex:1; }
+  .link-pill .pill-go{ width:.9rem; height:.9rem; opacity:.8; }
+  .pill-portfolio{ background:var(--navy); }
+  .pill-github{ background:#1F2933; }
+  .pill-apps{ background:#6B7F94; }
   .mic .icon-send{ display:none; }
   .mic.is-send .icon-mic{ display:none; }
   .mic.is-send .icon-send{ display:block; }
@@ -267,7 +281,9 @@
     'لو طلب منك كود أو صفحة أو أي حاجة تقنية، ابعت الكود كامل جاهز للنسخ جوه بلوك ``` مع اسم اللغة، ' +
     'ومن غير أي اعتذار ومن غير كلام إنك مش بتقدر تبعت كود — انت بتبعت كود عادي وخلاص. ' +
     'أول سطر في ردك يكون المزاج لوحده بالشكل ده بالظبط: MOOD: neutral أو MOOD: happy، وبعد السطر ده الرد نفسه. ' +
-    'happy بس لو الرد إيجابي أو مضحك أو مشجّع، وأي حاجة تانية (زعل، قلق، مفاجأة) تبقى neutral.';
+    'happy بس لو الرد إيجابي أو مضحك أو مشجّع، وأي حاجة تانية (زعل، قلق، مفاجأة) تبقى neutral. ' +
+    'لو حد سأل مين عملك أو مين المطوّر، الإجابة: المبرمج تامر محمد صالح، المعروف بـ«توم». متخترعش اسم تاني أبدًا. ' +
+    'ولو سأل عن لينكاته، قول إن اللينكات تحت في الكارت اللي هيظهرلك.';
 
   var el = {
     app: $('app'), slot: $('slot'), bubble: $('bubble'), bubbleLabel: $('bubbleLabel'),
@@ -285,7 +301,7 @@
      the generated ones share filenames, so swapping a file is the only change
      needed. */
   var MOOD_CLIP = { happy: 'ghost-happy', neutral: 'ghost-neutral', surprised: 'ghost-surprised', sad: 'ghost-sad' };
-  var CLIP_VER = '3'; /* bump when a clip file is replaced, so phones do not reuse the cached one */
+  var CLIP_VER = '4'; /* bump when a clip file is replaced, so phones do not reuse the cached one */
   var safariOnly = /^((?!chrome|chromium|crios|android|edg|opr|firefox|fxios).)*safari/i.test(navigator.userAgent);
   var clipOk = {}, clipChecking = {};
   var layers = [{ el: el.videoA, mood: null }, { el: el.videoB, mood: null }];
@@ -480,7 +496,7 @@
     });
   }
   function format(text) {
-    var out = esc(text);
+    var out = esc(String(text == null ? '' : text).replace(/\[\[?\s*LINKS\s*\]?\]/gi, ''));
     return out.replace(/```([a-zA-Z0-9+#._-]*)\r?\n?([\s\S]*?)```/g, function (all, lang, code) {
       return '<pre class="code"><code>' + code.replace(/\s+$/, '') + '</code></pre>';
     });
@@ -496,12 +512,43 @@
     requestAnimationFrame(function () { el.chat.scrollTop = el.chat.scrollHeight + 200; });
   }
 
+  /* ---------------- links card ---------------- */
+  var LINKS = [
+    {
+      cls: 'pill-portfolio', label: 'البورتفوليو', href: 'https://tamer.is-a.dev/',
+      icon: '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8.4" stroke="currentColor" stroke-width="1.7"/><path d="M3.6 12h16.8M12 3.6c2.2 2.3 3.4 5.3 3.4 8.4s-1.2 6.1-3.4 8.4c-2.2-2.3-3.4-5.3-3.4-8.4S9.8 5.9 12 3.6Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>'
+    },
+    {
+      cls: 'pill-github', label: 'جيتهاب', href: 'https://github.com/Tomdev920',
+      icon: '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.4 7.4 0 0 1 2-.27c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>'
+    },
+    {
+      cls: 'pill-apps', label: 'صفحة التطبيقات', href: 'https://tomdev920.github.io/tamer-apps/',
+      icon: '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3.4" y="3.4" width="7.2" height="7.2" rx="2.2" fill="currentColor"/><rect x="13.4" y="3.4" width="7.2" height="7.2" rx="2.2" fill="currentColor"/><rect x="3.4" y="13.4" width="7.2" height="7.2" rx="2.2" fill="currentColor"/><rect x="13.4" y="13.4" width="7.2" height="7.2" rx="2.2" fill="currentColor"/></svg>'
+    }
+  ];
+
+  function linksCard() {
+    return '<div class="links-card">' + LINKS.map(function (l) {
+      return '<a class="link-pill ' + l.cls + '" href="' + l.href + '" target="_blank" rel="noopener noreferrer">' +
+        l.icon + '<span class="pill-label">' + l.label + '</span>' +
+        '<svg class="pill-go" viewBox="0 0 24 24" fill="none" aria-hidden="true">' +
+        '<path d="M8.5 15.5 15.5 8.5M9.6 8.5h5.9v5.9" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
+        '</a>';
+    }).join('') + '</div>';
+  }
+
+  function asksForLinks(text) {
+    return /(مين\s*(اللي\s*)?(عملك|عملها|عامل|مطور|مبرمج)|مين\s*توم|مين\s*هو\s*توم|لينك|لينكات|روابط|حسابك|بورتفوليو|جيتهاب|github|portfolio)/i.test(String(text || ''));
+  }
+
   /* ---------------- rendering ---------------- */
   function render() {
     var html = messages.map(function (m) {
       var who = m.role === 'user' ? 'from-me' : 'from-ghost';
       return '<div class="msg ' + who + '">' +
-        '<div class="msg-card' + (m.soft ? ' soft' : '') + '">' + format(m.text) + '</div>' +
+        '<div class="msg-card' + (m.soft ? ' soft' : '') + '">' + format(m.text) +
+        (m.links ? linksCard() : '') + '</div>' +
         '<div class="msg-time">' + clock(m.ts) + '</div>' +
         '</div>';
     }).join('');
@@ -666,6 +713,7 @@
   function send(text) {
     text = String(text || '').trim();
     if (!text || busy) return;
+    var withLinks = asksForLinks(text);
     messages.push({ role: 'user', text: text, ts: Date.now() });
     if (messages.length > KEEP) messages = messages.slice(-KEEP);
     persistMsgs();
@@ -674,7 +722,7 @@
     say('الشبح', '...', true);
     Promise.resolve().then(ask).then(function (r) {
       busy = false;
-      messages.push({ role: 'assistant', text: r.reply, mood: r.mood, ts: Date.now() });
+      messages.push({ role: 'assistant', text: r.reply, mood: r.mood, links: withLinks, ts: Date.now() });
       persistMsgs();
       render();
       setGhost(r.mood);
