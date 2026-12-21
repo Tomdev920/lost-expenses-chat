@@ -133,6 +133,11 @@
     white-space:pre; -webkit-user-select:text; user-select:text;
   }
   .msg-card .code code{ font:inherit; }
+  .mic .icon-send{ display:none; }
+  .mic.is-send .icon-mic{ display:none; }
+  .mic.is-send .icon-send{ display:block; }
+  .msg{ min-width:0; }
+  .msg-card{ max-width:100%; overflow-wrap:anywhere; }
   .from-me .msg-card.soft{ color:#fff; }
   .msg-time{ font-size:.6rem; color:var(--day); margin:.16rem .4rem 0; letter-spacing:.02em; }
   .typing{ display:flex; align-items:center; gap:.22rem; height:.9rem; }
@@ -235,10 +240,13 @@
            autocomplete="off" autocapitalize="sentences" spellcheck="false"
            placeholder="اكتب رسالتك..." aria-label="اكتب رسالتك">
     <button class="mic" id="mic" type="button" aria-label="اتكلم">
-      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <svg class="icon-mic" viewBox="0 0 24 24" fill="none" aria-hidden="true">
         <rect x="8.6" y="2.4" width="6.8" height="11.4" rx="3.4" fill="currentColor"/>
         <path d="M5.4 11.4a6.6 6.6 0 0 0 13.2 0" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
         <path d="M12 18.2v3.2" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
+      </svg>
+      <svg class="icon-send" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path d="M3.9 11.1 20.1 4.2l-5 15.6-3.2-6-8-2.7Z" fill="currentColor"/>
       </svg>
     </button>
   </div>
@@ -433,9 +441,13 @@
   var cfg = loadCfg();
   var busy = false;
   var listening = false;
-  var listenTimer = null;
   var recognition = null;
   var heard = '';
+  var dictateBase = '';      /* what was already in the box when dictation started */
+  var dictateStart = 0;
+  var manualStop = false;
+  var restartTimer = null;
+  var DICTATE_MAX_MS = 180000;
 
   function loadMsgs() {
     try {
@@ -680,14 +692,17 @@
   }
 
   /* ---------------- speech ---------------- */
+  /* Dictation fills the box he can see and edit, and keeps going: the
+     recogniser restarts itself after its own pauses so a long sentence is not
+     cut, and each run appends to what is already in the box. */
   function speechCtor() {
     return window.SpeechRecognition || window.webkitSpeechRecognition || null;
   }
   function setListening(on) {
     listening = on;
-    el.input.hidden = on;
     el.wave.hidden = !on;
-    el.ctext.hidden = !on;
+    el.ctext.hidden = true;
+    el.input.hidden = false;
     el.wave.classList.toggle('is-live', on);
     el.mic.classList.toggle('is-live', on);
     if (on) {
@@ -696,57 +711,82 @@
       el.bubbleBody.innerHTML = '<p class="bubble-text soft">...</p>';
     }
   }
+  function applyDictation(text) {
+    var base = dictateBase ? dictateBase.replace(/\s+$/, '') + ' ' : '';
+    el.input.value = base + text;
+    syncButton();
+  }
+  function syncButton() {
+    var has = el.input.value.trim().length > 0;
+    el.mic.classList.toggle('is-send', has);
+    el.mic.setAttribute('aria-label', has ? 'ابعت' : 'اتكلم');
+  }
   function listenFailed(msg) {
-    setListening(false);
     stopListening();
     say('الشبح', msg || 'مش سامع حاجة. اكتبها في الخانة تحت.', true);
     focusInput();
   }
   function stopListening() {
-    clearTimeout(listenTimer);
+    manualStop = true;
+    clearTimeout(restartTimer);
+    listening = false;
     if (recognition) {
       try { recognition.onend = null; recognition.onerror = null; recognition.abort(); } catch (e) {}
       recognition = null;
     }
     setListening(false);
+    syncButton();
   }
-  function startListening() {
-    if (listening) { stopListening(); idle(); return; }
+  function openRecognition() {
     var SR = speechCtor();
     if (!SR) { listenFailed('المتصفح ده مش بيسمع. اكتبها في الخانة تحت.'); return; }
-    heard = '';
     try { recognition = new SR(); } catch (e) { listenFailed(); return; }
     recognition.lang = 'ar-EG';
     recognition.interimResults = true;
-    recognition.continuous = false;
+    recognition.continuous = true;
     recognition.maxAlternatives = 1;
-    setListening(true);
     recognition.onresult = function (ev) {
       var text = '';
       for (var i = 0; i < ev.results.length; i++) text += ev.results[i][0].transcript;
       heard = text.trim();
-      if (heard) el.bubbleBody.innerHTML = '<p class="bubble-text">' + esc(heard) + '</p>';
+      if (!heard) return;
+      applyDictation(heard);
+      el.bubbleBody.innerHTML = '<p class="bubble-text">' + esc(heard) + '</p>';
     };
     recognition.onerror = function (ev) {
       var code = ev && ev.error;
+      if (code === 'no-speech' || code === 'aborted') return;   /* onend restarts us */
       if (code === 'not-allowed' || code === 'service-not-allowed') {
         listenFailed('المايك مقفول في المتصفح. اكتبها تحت.');
-      } else if (code === 'no-speech' || code === 'audio-capture') {
-        listenFailed('مسمعتش حاجة. اكتبها تحت.');
+      } else if (code === 'audio-capture') {
+        listenFailed('مش لاقي مايك. اكتبها تحت.');
       } else {
         listenFailed('السمع وقع. اكتبها تحت.');
       }
     };
     recognition.onend = function () {
-      setListening(false);
       recognition = null;
-      if (heard) send(heard);
-      else listenFailed('مسمعتش حاجة. اكتبها تحت.');
+      if (manualStop || !listening) { setListening(false); syncButton(); return; }
+      if (Date.now() - dictateStart < DICTATE_MAX_MS) {
+        /* a pause, not the end: keep what is in the box and keep listening */
+        dictateBase = el.input.value;
+        clearTimeout(restartTimer);
+        restartTimer = setTimeout(function () { if (listening) openRecognition(); }, 300);
+        return;
+      }
+      stopListening();
+      syncButton();
     };
     try { recognition.start(); } catch (e) { listenFailed(); return; }
-    listenTimer = setTimeout(function () {
-      if (!heard && recognition) { try { recognition.stop(); } catch (e) {} }
-    }, 9000);
+  }
+  function startListening() {
+    if (listening) return;
+    manualStop = false;
+    heard = '';
+    dictateBase = el.input.value;
+    dictateStart = Date.now();
+    setListening(true);
+    openRecognition();
   }
   function focusInput() {
     el.input.hidden = false;
@@ -764,9 +804,20 @@
 
   /* ---------------- events ---------------- */
   el.mic.addEventListener('click', function () {
+    var v = el.input.value.trim();
+    if (v) {
+      if (listening) stopListening();
+      el.input.value = '';
+      syncButton();
+      el.input.blur();
+      idle();
+      send(v);
+      return;
+    }
     if (listening) { stopListening(); idle(); }
     else startListening();
   });
+  el.input.addEventListener('input', syncButton);
   el.input.addEventListener('keydown', function (e) {
     if (e.key === 'Enter') {
       e.preventDefault();
@@ -811,6 +862,7 @@
       messages.push({ role: 'assistant', text: 'إزيك يا تامر. أنا الشبح. قول لي أي حاجة وأنا معاك.', mood: 'neutral', ts: Date.now() });
       persistMsgs();
     }
+    syncButton();
     render();
     requestAnimationFrame(tick);
 
