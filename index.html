@@ -205,7 +205,7 @@
 <div class="app" id="app">
 
   <div class="stage">
-    <div class="slot" id="slot" data-state="idle">
+    <div class="slot" id="slot" data-state="neutral">
       <!-- state-driven character slot: two stacked layers, so a mood swap only
            fades in after the incoming clip can actually play -->
       <div class="ghost-scale">
@@ -857,6 +857,7 @@
       persistMsgs();
     }
     syncButton();
+    setGhost('neutral');   /* the page opens calm */
     render();
     requestAnimationFrame(tick);
 
