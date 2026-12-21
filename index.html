@@ -664,6 +664,7 @@
     if (messages.length > KEEP) messages = messages.slice(-KEEP);
     persistMsgs();
     busy = true;
+    setGhost('neutral');      /* waiting: never excited */
     render();
     say('الشبح', '...', true);
     Promise.resolve().then(ask).then(function (r) {
@@ -671,7 +672,7 @@
       messages.push({ role: 'assistant', text: r.reply, mood: r.mood, links: withLinks, ts: Date.now() });
       persistMsgs();
       render();
-      setGhost(r.mood);
+      setGhost('happy');        /* it answered: happy, whatever the words say */
       idle();
     }).catch(function (err) {
       busy = false;
@@ -809,7 +810,10 @@
     if (listening) { stopListening(); idle(); }
     else startListening();
   });
-  el.input.addEventListener('input', syncButton);
+  el.input.addEventListener('input', function () {
+    syncButton();
+    if (!busy && !listening) setGhost('neutral');   /* he is writing again */
+  });
   el.input.addEventListener('keydown', function (e) {
     if (e.key === 'Enter') {
       e.preventDefault();
