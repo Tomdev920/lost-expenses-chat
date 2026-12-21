@@ -466,7 +466,16 @@
   function handOver(nx, cur, startAt) {
     try { nx.el.currentTime = startAt; } catch (e) {}
     nx.el.style.display = 'block';
+    /* the bridge already ended on this frame: show it at once, no second fade */
+    nx.el.style.transition = 'none';
+    nx.el.style.opacity = '1';
     nx.el.classList.remove('is-off');
+    requestAnimationFrame(function () {
+      requestAnimationFrame(function () {
+        nx.el.style.transition = '';
+        nx.el.style.opacity = '';
+      });
+    });
     var pr = nx.el.play();
     if (pr && pr.catch) pr.catch(function () {});
     front = layers.indexOf(nx);
