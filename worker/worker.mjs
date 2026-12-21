@@ -18,7 +18,7 @@
 
 const ORDER = ['gemini', 'groq', 'openrouter', 'workersai'];
 
-const GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.5-flash-lite'];
+const GEMINI_MODELS = ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-flash-latest'];
 const GROQ_MODELS = ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant'];
 const OPENROUTER_MODELS = [
   'meta-llama/llama-3.3-70b-instruct:free',
@@ -141,7 +141,7 @@ async function callGemini(env, messages) {
       lastErr = new Error('gemini_empty');
     } catch (e) {
       lastErr = e;
-      if (![400, 404].includes(e.status)) break;
+      if ([401, 403].includes(e.status)) break;
     }
   }
   throw lastErr || new Error('gemini_failed');
@@ -161,7 +161,7 @@ async function callGroq(env, messages) {
       lastErr = new Error('groq_empty');
     } catch (e) {
       lastErr = e;
-      if (![400, 404].includes(e.status)) break;
+      if ([401, 403].includes(e.status)) break;
     }
   }
   throw lastErr || new Error('groq_failed');
@@ -185,7 +185,7 @@ async function callOpenRouter(env, messages) {
       lastErr = new Error('openrouter_empty');
     } catch (e) {
       lastErr = e;
-      if (![400, 404].includes(e.status)) break;
+      if ([401, 403].includes(e.status)) break;
     }
   }
   throw lastErr || new Error('openrouter_failed');
