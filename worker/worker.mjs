@@ -25,7 +25,11 @@ const OPENROUTER_MODELS = [
   'google/gemini-2.0-flash-exp:free',
   'mistralai/mistral-small-3.2-24b-instruct:free'
 ];
-const WORKERS_AI_MODEL = '@cf/meta/llama-3.1-8b-instruct';
+const WORKERS_AI_MODELS = [
+  '@cf/meta/llama-4-scout-17b-16e-instruct',
+  '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
+  '@cf/mistralai/mistral-small-3.1-24b-instruct'
+];
 
 const DEFAULT_SYSTEM =
   'انت «الشبح»، الشخصية الكارتونية بتاعة تطبيق «المصاريف الضايعة» وصاحبه اسمه تامر. ' +
@@ -187,12 +191,39 @@ async function callOpenRouter(env, messages) {
   throw lastErr || new Error('openrouter_failed');
 }
 
+function textOf(data) {
+  if (data == null) return '';
+  if (typeof data === 'string') return data;
+  if (typeof data.response === 'string') return data.response;
+  if (data.response && typeof data.response === 'object') {
+    const inner = textOf(data.response);
+    if (inner) return inner;
+  }
+  if (Array.isArray(data.choices) && data.choices[0]) {
+    const c = data.choices[0];
+    if (c.message && typeof c.message.content === 'string') return c.message.content;
+    if (typeof c.text === 'string') return c.text;
+  }
+  if (typeof data.result === 'string') return data.result;
+  if (data.result && typeof data.result === 'object') return textOf(data.result);
+  if (typeof data.content === 'string') return data.content;
+  return '';
+}
+
 async function callWorkersAi(env, messages) {
   if (!env.AI) throw new Error('no_ai_binding');
-  const data = await env.AI.run(WORKERS_AI_MODEL, { messages, max_tokens: 320 });
-  const text = data && (data.response || (data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content));
-  if (!text || !String(text).trim()) throw new Error('workersai_empty');
-  return String(text);
+  let lastErr;
+  for (const model of WORKERS_AI_MODELS) {
+    try {
+      const data = await env.AI.run(model, { messages, max_tokens: 320 });
+      const text = textOf(data);
+      if (text && text.trim()) return text;
+      lastErr = new Error('workersai_empty:' + JSON.stringify(Object.keys(data || {})).slice(0, 120));
+    } catch (e) {
+      lastErr = e;
+    }
+  }
+  throw lastErr || new Error('workersai_failed');
 }
 
 function hasKey(name, env) {
