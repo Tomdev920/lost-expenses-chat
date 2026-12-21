@@ -275,8 +275,7 @@
     'بتتكلم مصري عامي، ودود وخفيف الدم، ومختصر في الكلام العادي. ' +
     'لو طلب منك كود أو صفحة أو أي حاجة تقنية، ابعت الكود كامل جاهز للنسخ جوه بلوك ``` مع اسم اللغة، ' +
     'ومن غير أي اعتذار ومن غير كلام إنك مش بتقدر تبعت كود — انت بتبعت كود عادي وخلاص. ' +
-    'أول سطر في ردك يكون المزاج لوحده بالشكل ده بالظبط: MOOD: neutral أو MOOD: happy، وبعد السطر ده الرد نفسه. ' +
-    'happy بس لو الرد إيجابي أو مضحك أو مشجّع، وأي حاجة تانية (زعل، قلق، مفاجأة) تبقى neutral. ' +
+    'متحطش أي تاج أو سطر مزاج في ردك، اكتب الرد عادي من غير أي رموز زيادة. ' +
     'لو حد سأل مين عملك أو مين المطوّر، الإجابة: المبرمج تامر محمد صالح، المعروف بـ«توم». متخترعش اسم تاني أبدًا. ' +
     'ولو سأل عن لينكاته، قول إن اللينكات تحت في الكارت اللي هيظهرلك.';
 
@@ -589,6 +588,15 @@
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
   }
+  /* If a model still starts its answer with a mood tag, drop it before it is
+     ever painted, and hold the first few characters until we know. */
+  function stripMood(t) {
+    var m = t.match(/^(?:MOOD|mood|المزاج)\s*[:：]\s*(neutral|happy|sad|surprised)\b[ \t]*(?:\r?\n)?/);
+    if (m) return t.slice(m[0].length);
+    if (t.length < 24 && /^\s*(?:M|MO|MOO|MOD|MOOD|mood|المزاج)\s*[:：]?[ \t]*[a-zA-Z]*\s*$/.test(t)) return '';
+    return t;
+  }
+
   function format(text) {
     var out = esc(String(text == null ? '' : text).replace(/\[\[?\s*LINKS\s*\]?\]/gi, ''));
     return out.replace(/```([a-zA-Z0-9+#._-]*)\r?\n?([\s\S]*?)```/g, function (all, lang, code) {
@@ -842,11 +850,13 @@
       }, function (delta) {
         begin();
         liveText += delta;
-        if (live) { live.text = liveText; paint(); }
+        if (live) { live.text = stripMood(liveText); paint(); }
       });
     }).then(function (r) {
       busy = false;
-      var finalText = (liveText || (r && r.reply) || '').trim();
+      var raw = (liveText || (r && r.reply) || '');
+      var parsed = parseReply(raw) || { reply: raw };
+      var finalText = String(parsed.reply || '').trim();
       if (!finalText) throw new Error('empty');
       begin();
       live.text = finalText;
@@ -856,8 +866,8 @@
       idle();
     }).catch(function (err) {
       busy = false;
-      if (live && liveText.trim()) {
-        live.text = liveText.trim();
+      if (live && stripMood(liveText).trim()) {
+        live.text = stripMood(liveText).trim();
         persistMsgs();
         render();
         idle();
@@ -1064,7 +1074,8 @@
         var w = document.createElement('video');
         w.preload = 'auto'; w.muted = true; w.playsInline = true;
         w.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;pointer-events:none;z-index:-1';
-        w.src = base + '.mp4?v=' + CLIP_VER;
+        if (!safariOnly) addSource(w, base + '.webm?v=' + CLIP_VER, 'video/webm');
+        addSource(w, base + '.mp4?v=' + CLIP_VER, 'video/mp4');
         document.body.appendChild(w);
         try { w.load(); } catch (e) {}
       });
