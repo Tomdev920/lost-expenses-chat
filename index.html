@@ -734,29 +734,76 @@
     });
   }
 
-  function askBackend(url, payload) {
-    return withTimeout(postJson(url, { messages: payload }), 90000).then(function (data) {
-      if (!data || !data.reply) throw new Error('bad_backend');
-      /* the proxy forwards the model's own text, so a MOOD line may still be in it */
-      var parsed = parseReply(data.reply) || { reply: String(data.reply).trim(), mood: 'neutral' };
-      var mood = String(data.mood || '').toLowerCase();
-      if (mood !== 'happy' && mood !== 'neutral') mood = parsed.mood;
-      if (mood !== 'happy') mood = 'neutral';
-      var provider = data.provider || 'backend';
-      if (window.console) console.info('reply from ' + provider);
-      return { reply: parsed.reply, mood: mood, provider: provider };
+  /* The proxy streams: a meta event names the provider, then text deltas. */
+  function askBackend(url, payload, onMeta, onDelta) {
+    var ctl = ('AbortController' in window) ? new AbortController() : null;
+    var timer = setTimeout(function () { if (ctl) { try { ctl.abort(); } catch (e) {} } }, 90000);
+    var headers = { 'Content-Type': 'application/json', Accept: 'text/event-stream' };
+    return fetch(url, {
+      method: 'POST',
+      headers: headers,
+      body: JSON.stringify({ messages: payload, stream: true }),
+      signal: ctl ? ctl.signal : undefined
+    }).then(function (res) {
+      if (!res.ok) throw new Error('http_' + res.status);
+      var ct = res.headers.get('content-type') || '';
+      if (ct.indexOf('text/event-stream') < 0) {
+        return res.json().then(function (data) {
+          if (!data || !data.reply) throw new Error('bad_backend');
+          var parsed = parseReply(data.reply) || { reply: String(data.reply), mood: 'neutral' };
+          if (onMeta) onMeta(data.provider || 'backend');
+          if (onDelta) onDelta(parsed.reply);
+          return { reply: parsed.reply, provider: data.provider || 'backend' };
+        });
+      }
+      var reader = res.body.getReader();
+      var dec = new TextDecoder();
+      var buf = '';
+      var text = '';
+      var provider = 'backend';
+      var step = function () {
+        return reader.read().then(function (r) {
+          if (r.done) {
+            clearTimeout(timer);
+            return { reply: text.trim(), provider: provider };
+          }
+          buf += dec.decode(r.value, { stream: true });
+          var idx;
+          while ((idx = buf.indexOf('\n\n')) >= 0) {
+            var frame = buf.slice(0, idx);
+            buf = buf.slice(idx + 2);
+            var ev = '', data = '';
+            frame.split('\n').forEach(function (line) {
+              if (line.indexOf('event:') === 0) ev = line.slice(6).trim();
+              else if (line.indexOf('data:') === 0) data += line.slice(5).trim();
+            });
+            if (!data) continue;
+            var obj;
+            try { obj = JSON.parse(data); } catch (e) { continue; }
+            if (ev === 'meta') {
+              provider = obj.provider || provider;
+              if (onMeta) onMeta(provider);
+            } else if (ev === 'delta' && obj.text) {
+              text += obj.text;
+              if (onDelta) onDelta(obj.text);
+            } else if (ev === 'error') {
+              throw new Error('proxy_error');
+            }
+          }
+          return step();
+        });
+      };
+      return step();
     });
   }
-
-  function ask() {
+  function ask(onMeta, onDelta) {
     var payload = [{ role: 'system', content: SYSTEM }].concat(
       messages.slice(-12).map(function (m) { return { role: m.role === 'user' ? 'user' : 'assistant', content: m.text }; })
     );
     var backend = (cfg.backend || BACKEND || '').trim();
     if (!backend) return Promise.reject(new Error('nobackend'));
-    return askBackend(backend, payload);
+    return askBackend(backend, payload, onMeta, onDelta);
   }
-
   /* ---------------- conversation ---------------- */
   function send(text) {
     text = String(text || '').trim();
@@ -769,17 +816,56 @@
     setGhost('neutral');      /* waiting: never excited */
     render();
     say('الشبح', '...', true);
-    Promise.resolve().then(ask).then(function (r) {
+
+    var live = null;
+    var liveText = '';
+
+    function begin() {
+      if (live) return;
       busy = false;
-      messages.push({ role: 'assistant', text: r.reply, mood: r.mood, links: withLinks, ts: Date.now() });
+      live = { role: 'assistant', text: '', mood: 'neutral', links: withLinks, ts: Date.now() };
+      messages.push(live);
+      render();
+    }
+    function paint() {
+      var cards = el.chat.querySelectorAll('.msg.from-ghost .msg-card');
+      var last = cards[cards.length - 1];
+      if (last) last.innerHTML = format(liveText);
+      scrollBottom();
+    }
+
+    Promise.resolve().then(function () {
+      return ask(function (provider) {
+        begin();
+        setGhost('happy');      /* it started answering */
+        if (window.console) console.info('reply from ' + provider);
+      }, function (delta) {
+        begin();
+        liveText += delta;
+        if (live) { live.text = liveText; paint(); }
+      });
+    }).then(function (r) {
+      busy = false;
+      var finalText = (liveText || (r && r.reply) || '').trim();
+      if (!finalText) throw new Error('empty');
+      begin();
+      live.text = finalText;
       persistMsgs();
       render();
-      setGhost('happy');        /* it answered: happy, whatever the words say */
+      setGhost('happy');
       idle();
     }).catch(function (err) {
       busy = false;
-      var msg = 'مش قادر أوصل للرد دلوقتي. جرّب تاني كمان شوية.';
-      messages.push({ role: 'assistant', text: msg, soft: true, ts: Date.now() });
+      if (live && liveText.trim()) {
+        live.text = liveText.trim();
+        persistMsgs();
+        render();
+        idle();
+        if (window.console) console.warn('stream ended early:', err && err.message);
+        return;
+      }
+      if (live) messages.pop();
+      messages.push({ role: 'assistant', text: 'مش قادر أوصل للرد دلوقتي. جرّب تاني كمان شوية.', soft: true, ts: Date.now() });
       persistMsgs();
       render();
       setGhost('neutral');
@@ -787,7 +873,6 @@
       if (window.console) console.warn('chat failed:', err && err.message);
     });
   }
-
   /* ---------------- speech ---------------- */
   /* Dictation fills the box he can see and edit, and keeps going: the
      recogniser restarts itself after its own pauses so a long sentence is not
