@@ -125,6 +125,14 @@
     border-bottom-left-radius:.42rem;
   }
   .msg-card.soft{ color:#5C6875; }
+  .msg-card .code{
+    margin:.5rem 0 .1rem; padding:.6rem .7rem; border-radius:.7rem;
+    background:#0F1720; color:#E9EFF5; overflow-x:auto;
+    font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    font-size:.7rem; line-height:1.65; direction:ltr; text-align:left;
+    white-space:pre; -webkit-user-select:text; user-select:text;
+  }
+  .msg-card .code code{ font:inherit; }
   .from-me .msg-card.soft{ color:#fff; }
   .msg-time{ font-size:.6rem; color:var(--day); margin:.16rem .4rem 0; letter-spacing:.02em; }
   .typing{ display:flex; align-items:center; gap:.22rem; height:.9rem; }
@@ -246,12 +254,12 @@
   var CFG_KEY = 'maseed.chat.cfg.v1';
   var BACKEND = 'https://lost-expenses-chat.tom-salawat.workers.dev';
   var KEEP = 40;
-  var SYSTEM = 'انت «الشبح»، الشخصية الكارتونية بتاعة تطبيق «المصاريف الضايعة» وصاحبه اسمه تامر. ' +
-    'بتتكلم مصري عامي، ودود وخفيف الدم، ومختصر: جملة أو جملتين بالكتير، من غير ماركداون ولا قوايم. ' +
-    'بتسمعه من غير حكم وبتساعده يفكر في مصروفه ويومه وحالته. ' +
-    'لازم ترجّع JSON بس، بالشكل ده بالظبط: {"reply":"...","mood":"neutral"} ' +
-    'والمزاج واحد من اتنين بس: neutral أو happy. ' +
-    'happy لو الرد إيجابي أو مضحك أو فيه تشجيع، وأي حاجة تانية — زعل أو قلق أو مفاجأة — تبقى neutral.';
+  var SYSTEM = 'انت «الشبح»، الشخصية الكارتونية بتاعة تطبيق «المصاريف الضايعة»، وصاحبه تامر مطوّر بيبني تطبيقات ومواقع. ' +
+    'بتتكلم مصري عامي، ودود وخفيف الدم، ومختصر في الكلام العادي. ' +
+    'لو طلب منك كود أو صفحة أو أي حاجة تقنية، ابعت الكود كامل جاهز للنسخ جوه بلوك ``` مع اسم اللغة، ' +
+    'ومن غير أي اعتذار ومن غير كلام إنك مش بتقدر تبعت كود — انت بتبعت كود عادي وخلاص. ' +
+    'أول سطر في ردك يكون المزاج لوحده بالشكل ده بالظبط: MOOD: neutral أو MOOD: happy، وبعد السطر ده الرد نفسه. ' +
+    'happy بس لو الرد إيجابي أو مضحك أو مشجّع، وأي حاجة تانية (زعل، قلق، مفاجأة) تبقى neutral.';
 
   var el = {
     app: $('app'), slot: $('slot'), bubble: $('bubble'), bubbleLabel: $('bubbleLabel'),
@@ -459,6 +467,12 @@
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
   }
+  function format(text) {
+    var out = esc(text);
+    return out.replace(/```([a-zA-Z0-9+#._-]*)\r?\n?([\s\S]*?)```/g, function (all, lang, code) {
+      return '<pre class="code"><code>' + code.replace(/\s+$/, '') + '</code></pre>';
+    });
+  }
   function clock(ts) {
     var d = new Date(ts || Date.now());
     var h = d.getHours(), m = d.getMinutes();
@@ -475,7 +489,7 @@
     var html = messages.map(function (m) {
       var who = m.role === 'user' ? 'from-me' : 'from-ghost';
       return '<div class="msg ' + who + '">' +
-        '<div class="msg-card' + (m.soft ? ' soft' : '') + '">' + esc(m.text) + '</div>' +
+        '<div class="msg-card' + (m.soft ? ' soft' : '') + '">' + format(m.text) + '</div>' +
         '<div class="msg-time">' + clock(m.ts) + '</div>' +
         '</div>';
     }).join('');
@@ -503,23 +517,48 @@
     if (/(ههه|ضحك|جامد|تحفة|مبروك|حلو|عاش|جميل|بركة|شاطر|وحش الشغل|تستاهل)/.test(t)) return 'happy';
     return 'neutral';
   }
-  function parseReply(raw) {
-    var t = String(raw || '').trim();
-    if (!t) return null;
-    var clean = t.replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
-    var first = clean.indexOf('{'), last = clean.lastIndexOf('}');
-    if (first >= 0 && last > first) {
+  /* A model answer arrives in one of three shapes: a MOOD: line then the text,
+     a JSON envelope, or plain text. Braces must never reach the card, and a
+     reply that is mostly code must survive untouched. */
+  function jsonEnvelope(t) {
+    var body = t;
+    var fence = body.match(/^```(?:json)?\s*([\s\S]*?)```$/i);
+    if (fence) body = fence[1].trim();
+    var tries = [body];
+    var a = body.indexOf('{'), b = body.lastIndexOf('}');
+    if (a >= 0 && b > a) tries.push(body.slice(a, b + 1));
+    for (var i = 0; i < tries.length; i++) {
       try {
-        var o = JSON.parse(clean.slice(first, last + 1));
+        var o = JSON.parse(tries[i]);
         if (o && typeof o.reply === 'string' && o.reply.trim()) {
-          var mood = String(o.mood || '').toLowerCase();
-          if (mood !== 'happy' && mood !== 'neutral') mood = moodOf(o.reply);
-          if (mood !== 'happy') mood = 'neutral';
-          return { reply: o.reply.trim(), mood: mood };
+          return { reply: o.reply, mood: String(o.mood || '') };
         }
       } catch (e) {}
     }
-    return { reply: clean, mood: moodOf(clean) };
+    var m = body.match(/"reply"\s*:\s*"([\s\S]*?)"\s*(?:,\s*"mood"\s*:\s*"([a-zA-Z]*)"|\})/);
+    if (m) {
+      var str = m[1];
+      try { str = JSON.parse('"' + str + '"'); }
+      catch (e) { str = str.replace(/\\n/g, '\n').replace(/\\"/g, '"').replace(/\\\\/g, '\\'); }
+      if (str.trim()) return { reply: str, mood: String(m[2] || '') };
+    }
+    return null;
+  }
+
+  function parseReply(raw) {
+    var t = String(raw == null ? '' : raw).trim();
+    if (!t) return null;
+    var mood = '';
+    var line = t.match(/^(?:MOOD|mood|المزاج)\s*[:：]\s*(neutral|happy|sad|surprised)\b[ \t]*(?:\r?\n)?/);
+    if (line) { mood = line[1].toLowerCase(); t = t.slice(line[0].length).trim(); }
+    if (!mood && /"reply"\s*:/.test(t)) {
+      var env = jsonEnvelope(t);
+      if (env) { t = env.reply.trim(); mood = String(env.mood || '').toLowerCase(); }
+    }
+    if (!t) return null;
+    if (mood !== 'happy' && mood !== 'neutral') mood = moodOf(t);
+    if (mood !== 'happy') mood = 'neutral';
+    return { reply: t, mood: mood };
   }
 
   /* ---------------- providers ---------------- */
@@ -557,7 +596,7 @@
     var contents = payload.slice(1).map(function (m) {
       return { role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] };
     });
-    var url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent(key);
+    var url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent?key=' + encodeURIComponent(key);
     return withTimeout(postJson(url, {
       systemInstruction: { parts: [{ text: sys }] },
       contents: contents,
@@ -595,12 +634,20 @@
     var backend = (cfg.backend || BACKEND || '').trim();
     if (backend) {
       return askBackend(backend, payload).catch(function (e) {
-        if (cfg.key) return askDirect(payload);
+        if (cfg.key) return askLocal(payload);
         throw e;
       });
     }
-    if (cfg.key) return askDirect(payload);
+    if (cfg.key) return askLocal(payload);
     return Promise.reject(new Error('nobackend'));
+  }
+
+  function askLocal(payload) {
+    return askDirect(payload).then(function (raw) {
+      var p = parseReply(raw);
+      if (!p) throw new Error('empty');
+      return { reply: p.reply, mood: p.mood, provider: cfg.provider || 'gemini' };
+    });
   }
 
   /* ---------------- conversation ---------------- */

@@ -32,10 +32,12 @@ const WORKERS_AI_MODELS = [
 ];
 
 const DEFAULT_SYSTEM =
-  'انت «الشبح»، الشخصية الكارتونية بتاعة تطبيق «المصاريف الضايعة» وصاحبه اسمه تامر. ' +
-  'بتتكلم مصري عامي، ودود وخفيف الدم، ومختصر: جملة أو جملتين بالكتير، من غير ماركداون. ' +
-  'لازم ترجّع JSON بس: {"reply":"...","mood":"neutral"} والمزاج واحد من اتنين بس: neutral أو happy. ' +
-  'happy لو الرد إيجابي أو مضحك، وأي حاجة تانية تبقى neutral.';
+  'انت «الشبح»، الشخصية الكارتونية بتاعة تطبيق «المصاريف الضايعة»، وصاحبه تامر مطوّر بيبني تطبيقات ومواقع. ' +
+  'بتتكلم مصري عامي، ودود وخفيف الدم، ومختصر في الكلام العادي. ' +
+  'لو طلب منك كود أو صفحة أو أي حاجة تقنية، ابعت الكود كامل جاهز للنسخ جوه بلوك ``` مع اسم اللغة، ' +
+  'ومن غير أي اعتذار ومن غير كلام إنك مش بتقدر تبعت كود — انت بتبعت كود عادي وخلاص. ' +
+  'أول سطر في ردك يكون المزاج لوحده بالشكل ده بالظبط: MOOD: neutral أو MOOD: happy، وبعد السطر ده الرد نفسه. ' +
+  'happy بس لو الرد إيجابي أو مضحك أو مشجّع، وأي حاجة تانية (زعل، قلق، مفاجأة) تبقى neutral.';
 
 const TIMEOUT_MS = 25000;
 
@@ -70,26 +72,57 @@ function moodOf(text) {
   return 'neutral';
 }
 
+function jsonEnvelope(t) {
+  let body = t;
+  const fence = body.match(/^```(?:json)?\s*([\s\S]*?)```$/i);
+  if (fence) body = fence[1].trim();
+  const tries = [body];
+  const a = body.indexOf('{');
+  const b = body.lastIndexOf('}');
+  if (a >= 0 && b > a) tries.push(body.slice(a, b + 1));
+  for (const candidate of tries) {
+    try {
+      const o = JSON.parse(candidate);
+      if (o && typeof o.reply === 'string' && o.reply.trim()) {
+        return { reply: o.reply, mood: String(o.mood || '') };
+      }
+    } catch (e) {
+      /* keep trying */
+    }
+  }
+  const m = body.match(/"reply"\s*:\s*"([\s\S]*?)"\s*(?:,\s*"mood"\s*:\s*"([a-zA-Z]*)"|\})/);
+  if (m) {
+    let str = m[1];
+    try {
+      str = JSON.parse('"' + str + '"');
+    } catch (e) {
+      str = str.replace(/\\n/g, '\n').replace(/\\"/g, '"').replace(/\\\\/g, '\\');
+    }
+    if (str.trim()) return { reply: str, mood: String(m[2] || '') };
+  }
+  return null;
+}
+
 function parseReply(raw) {
   let t = String(raw == null ? '' : raw).trim();
   if (!t) return null;
-  t = t.replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
-  const first = t.indexOf('{');
-  const last = t.lastIndexOf('}');
-  if (first >= 0 && last > first) {
-    try {
-      const o = JSON.parse(t.slice(first, last + 1));
-      if (o && typeof o.reply === 'string' && o.reply.trim()) {
-        let mood = String(o.mood || '').toLowerCase();
-        if (mood !== 'happy' && mood !== 'neutral') mood = moodOf(o.reply);
-        if (mood !== 'happy') mood = 'neutral';
-        return { reply: o.reply.trim(), mood };
-      }
-    } catch (e) {
-      /* not JSON, fall through */
+  let mood = '';
+  const line = t.match(/^(?:MOOD|mood|المزاج)\s*[:：]\s*(neutral|happy|sad|surprised)\b[ \t]*(?:\r?\n)?/);
+  if (line) {
+    mood = line[1].toLowerCase();
+    t = t.slice(line[0].length).trim();
+  }
+  if (!mood && /"reply"\s*:/.test(t)) {
+    const env = jsonEnvelope(t);
+    if (env) {
+      t = env.reply.trim();
+      mood = String(env.mood || '').toLowerCase();
     }
   }
-  return { reply: t, mood: moodOf(t) };
+  if (!t) return null;
+  if (mood !== 'happy' && mood !== 'neutral') mood = moodOf(t);
+  if (mood !== 'happy') mood = 'neutral';
+  return { reply: t, mood };
 }
 
 async function post(url, body, headers = {}) {
@@ -132,7 +165,7 @@ async function callGemini(env, messages) {
         {
           systemInstruction: { parts: [{ text: (system && system.content) || DEFAULT_SYSTEM }] },
           contents,
-          generationConfig: { temperature: 0.85, maxOutputTokens: 320, responseMimeType: 'application/json' }
+          generationConfig: { temperature: 0.85, maxOutputTokens: 320 }
         }
       );
       const parts = data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts;
@@ -153,7 +186,7 @@ async function callGroq(env, messages) {
     try {
       const data = await post(
         'https://api.groq.com/openai/v1/chat/completions',
-        { model, messages, temperature: 0.85, max_tokens: 320, response_format: { type: 'json_object' } },
+        { model, messages, temperature: 0.85, max_tokens: 320 },
         { Authorization: 'Bearer ' + env.GROQ_API_KEY }
       );
       const text = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
